@@ -4,8 +4,25 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>記憶徵集所 · 卷卷邀請你</title>
+
+<!-- 最先註冊：捕捉之後所有腳本的錯誤，並顯示在畫面上 -->
+<script>
+window.addEventListener("error", function (e) {
+  var box = document.getElementById("loading-steps");
+  var btn = document.getElementById("fallback-btn");
+  if (box) {
+    var d = document.createElement("div");
+    d.className = "err";
+    d.textContent = "✕ 程式錯誤：" + (e.message || "未知錯誤") + "（第 " + (e.lineno || "?") + " 行）";
+    box.appendChild(d);
+  }
+  if (btn) btn.classList.remove("hidden");
+});
+</script>
+
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -15,7 +32,6 @@
   }
   .hidden { display: none !important; }
 
-  /* 載入/ 錯誤面板 */
   #loading {
     position: fixed; inset: 0; z-index: 100; padding: 24px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
@@ -25,12 +41,11 @@
   #loading-steps { font-size: .9rem; line-height: 1.8; text-align: left; max-width: 340px; }
   #loading-steps .err { color: #ffb4a2; font-weight: 700; }
   #loading-steps .ok  { color: #bff0c4; }
-  #fallback-btn, #btn-start {
+  #fallback-btn {
     padding: 10px 20px; border: none; border-radius: 999px; cursor: pointer;
     background: #f4a38a; color: #fff; font-weight: 700; font-size: .95rem;
   }
 
-  /* 掃描提示 */
   #scan-hint {
     position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 50;
     padding: 10px 22px; border-radius: 999px; background: rgba(255,248,231,.92);
@@ -39,7 +54,6 @@
   }
   @keyframes breathe { 0%,100% { opacity: 1; } 50% { opacity: .6; } }
 
-  /* 預覽模式（AR 不可用時） */
   #fallback {
     position: fixed; inset: 0; z-index: 20; display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 16px;
@@ -47,7 +61,6 @@
   #fallback img { width: min(60vw, 220px); }
   #fallback p { color: #fff8e7; font-weight: 700; }
 
-  /* 對話框 */
   #dialog {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
     padding: 0 16px 28px; display: flex; justify-content: center;
@@ -77,23 +90,19 @@
 </head>
 <body>
 
-<!-- 載入與錯誤狀態 -->
 <div id="loading">
   <div id="loading-title">正在啟動 AR</div>
   <div id="loading-steps"></div>
   <button id="fallback-btn" class="hidden">改用預覽模式</button>
 </div>
 
-<!-- 掃描提示 -->
 <div id="scan-hint" class="hidden">請將手機對準邀請卡</div>
 
-<!-- 預覽模式 -->
 <div id="fallback" class="hidden">
   <img src="./assets/juanjuan.png" alt="卷卷" onerror="this.style.display='none'" />
   <p>點一下畫面，聽卷卷說話</p>
 </div>
 
-<!-- 對話框 -->
 <div id="dialog" class="hidden">
   <div class="bubble">
     <div class="speaker">卷卷 · 整理員</div>
@@ -102,7 +111,6 @@
   </div>
 </div>
 
-<!-- AR 場景 -->
 <a-scene id="scene"
   mindar-image="imageTargetSrc: ./assets/targets.mind; autoStart: true; uiLoading: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.001; warmupTolerance: 5; missTolerance: 5"
   color-space="sRGB"
@@ -130,9 +138,6 @@
 </a-scene>
 
 <script>
-/* =========================================================
-   對話內容
-   ========================================================= */
 const LINES = [
   "嗨！我是卷卷，記憶徵集所的整理員哦～ 🤍",
   "國家圖書館誠摯邀請您蒞臨「2027 台北國際書展」的記憶徵集所！",
@@ -143,13 +148,12 @@ const LINES = [
   "敬邀蒞臨，我們在記憶徵集所等你！"
 ];
 const TYPE_SPEED = 40;
-const AR_TIMEOUT = 20000; // 20 秒內沒開啟相機就判定失敗
+const AR_TIMEOUT = 20000;
 
 const $ = (id) => document.getElementById(id);
 const scene       = $("scene");
 const cardTarget  = $("card-target");
 const juanjuan    = $("juanjuan");
-const juanImg     = $("juanjuan-img");
 const loading     = $("loading");
 const stepsBox    = $("loading-steps");
 const fallbackBtn = $("fallback-btn");
@@ -159,23 +163,22 @@ const dialog      = $("dialog");
 const dialogText  = $("dialog-text");
 const nextHint    = $("next-hint");
 
-let found = false, arReady = false, dialogOpen = false, typing = false;
-let lineIndex = 0, typeTimer = null, hasPopped = false;
+let found = false, arReady = false, hasError = false;
+let dialogOpen = false, typing = false, lineIndex = 0, typeTimer = null, hasPopped = false;
 
-/* ---------- 步驟紀錄與錯誤顯示 ---------- */
-function logStep(msg, type = "ok") {
+function logStep(msg, type) {
   const div = document.createElement("div");
-  div.className = type;
+  div.className = type || "ok";
   div.textContent = (type === "err" ? "✕ " : "✓ ") + msg;
   stepsBox.appendChild(div);
 }
 function showError(msg) {
+  hasError = true;
   logStep(msg, "err");
   fallbackBtn.classList.remove("hidden");
-  console.error("[卷卷AR]", msg);
 }
 
-/* ---------- 事件監聽（必須在 AR 啟動前就綁好）---------- */
+/* AR 事件 */
 scene.addEventListener("arReady", () => {
   arReady = true;
   loading.classList.add("hidden");
@@ -202,7 +205,7 @@ cardTarget.addEventListener("targetLost", () => {
   }
 });
 
-/* ---------- 預檢：逐項確認環境與檔案 ---------- */
+/* 預檢 */
 async function preflight() {
   if (location.protocol !== "https:" && location.hostname !== "localhost") {
     showError("請用 https:// 網址開啟（GitHub Pages 預設就是 https）");
@@ -231,7 +234,7 @@ async function preflight() {
   try {
     const res = await fetch("./assets/targets.mind", { cache: "no-store" });
     if (!res.ok) {
-      showError("找不到 assets/targets.mind（HTTP " + res.status + "）。請確認檔案已上傳到 assets 資料夾，且檔名完全相同");
+      showError("找不到 assets/targets.mind（HTTP " + res.status + "），請確認檔案在 assets 資料夾且檔名正確");
       return false;
     }
     logStep("追蹤檔 targets.mind 已找到");
@@ -242,32 +245,29 @@ async function preflight() {
   return true;
 }
 
-async function startAR() {
-  const ok = await preflight();
-  if (!ok) return;
-
-  logStep("等待開啟相機（請在跳出的視窗按「允許」）", "ok");
+/* 啟動流程 */
+(async function init() {
+  logStep("頁面腳本已開始執行");
   setTimeout(() => {
-    if (!arReady && !fallback.classList.contains("hidden") === false) {
+    if (!arReady && !hasError) {
       showError("逾時：相機尚未開啟。請確認已允許相機權限，重新整理後再試");
     }
   }, AR_TIMEOUT);
-}
 
-/* 若 A-Frame 尚未完成初始化，等它準備好再預檢 */
-if (scene.hasLoaded) startAR();
-else scene.addEventListener("loaded", startAR);
+  const ok = await preflight();
+  if (ok) logStep("等待開啟相機（請在跳出的視窗按「允許」）");
+})();
 
-/* ---------- 預覽模式（AR 不能用時的備用）---------- */
+/* 預覽模式 */
 fallbackBtn.addEventListener("click", () => {
   loading.classList.add("hidden");
   fallback.classList.remove("hidden");
-  found = true; // 允許直接點擊對話
+  found = true;
 });
 
-/* ---------- 點擊互動 ---------- */
+/* 點擊互動 */
 document.addEventListener("pointerup", (e) => {
-  if (e.target.closest("button")) return;
+  if (e.target.closest && e.target.closest("button")) return;
   if (!found) return;
   if (!dialogOpen) { openDialog(); return; }
   if (typing) { finishTyping(); return; }
